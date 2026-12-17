@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.15"
+          enable-cache: true
+
+      - name: Check lockfile
+        run: uv lock --check
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Ruff lint
+        run: uv run --no-sync ruff check
+
+      - name: Ruff format
+        run: uv run --no-sync ruff format --check
+
+      - name: Type check
+        run: |
+          uv run --no-sync ty check
+          uv run --no-sync ty check --python-platform darwin
+          uv run --no-sync ty check --python-platform win32
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: "3.15"
+          enable-cache: true
+
+      - name: Sync dependencies
+        run: uv sync --frozen
+
+      - name: Print runtime versions
+        run: uv run --no-sync python -c "import sys, mitmproxy.version; print(sys.version); print('mitmproxy', mitmproxy.version.VERSION)"
+
+      - name: Unit tests
+        run: uv run --no-sync pytest -q
+
+      - name: End-to-end tests
+        run: uv run --no-sync pytest -q -m e2e
