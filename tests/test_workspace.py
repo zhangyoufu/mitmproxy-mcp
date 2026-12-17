@@ -71,7 +71,9 @@ async def test_open_creates_the_layout_and_the_json(app: App, data_dir: Path) ->
         assert stat.S_IMODE((path / "workspace.json").stat().st_mode) == 0o600
         assert stat.S_IMODE((path / "workspace.lock").stat().st_mode) == 0o600
     assert json.loads((path / "workspace.json").read_text()) == {"version": 1, "next_file_id": 1, "files": {}}
-    assert (path / "workspace.lock").read_text().strip() == str(os.getpid())
+    # Read only the PID prefix (bytes 0..63); byte 64 holds the mandatory lock on Windows.
+    with (path / "workspace.lock").open("rb") as fh:
+        assert fh.read(64).decode("ascii").strip() == str(os.getpid())
     assert (await open_ws(app, "demo"))["created"] is False  # re-opening the current one
     status = data(await app.call("status", {}))
     assert status["workspace"] == {"label": "demo", "path": str(path)}
@@ -191,11 +193,11 @@ async def test_unknown_ids_explain_themselves(app: App) -> None:
 
 async def test_a_second_process_cannot_open_a_locked_workspace(app: App) -> None:
     holder_code = (
-        "import sys\n"
+        "import os, sys\n"
         "from mitmproxy_mcp.workspace import Workspace\n"
         "ws = Workspace.open(sys.argv[1])\n"
         "try:\n"
-        "    print('ready', flush=True)\n"
+        "    print(f'ready {os.getpid()}', flush=True)\n"
         "    sys.stdin.read()\n"
         "finally:\n"
         "    ws.close()\n"
@@ -207,9 +209,12 @@ async def test_a_second_process_cannot_open_a_locked_workspace(app: App) -> None
         text=True,
     )
     try:
-        assert holder.stdout is not None and holder.stdout.readline().strip() == "ready"
+        assert holder.stdout is not None
+        line = holder.stdout.readline().strip()
+        assert line.startswith("ready ")
+        holder_pid = line.split()[1]
         message = err(await app.call("workspace_open", {"label": "shared"}))
-        assert f"pid {holder.pid}" in message and "another server process" in message
+        assert f"pid {holder_pid}" in message and "another server process" in message
         assert app.workspace is None
     finally:
         assert holder.stdin is not None
@@ -354,8 +359,8 @@ async def test_unreadable_loaded_files_warn_on_open_and_can_be_unloaded(app: App
     became_dir.mkdir()
     reopened = await open_ws(app, "u")
     assert len(reopened["warnings"]) == 1
-    assert (
-        "file 1 is unreadable" in reopened["warnings"][0] and "IsADirectoryError" in reopened["warnings"][0]
+    assert "file 1 is unreadable" in reopened["warnings"][0] and any(
+        err_name in reopened["warnings"][0] for err_name in ("IsADirectoryError", "PermissionError")
     )
     assert reopened["files"][0].get("unreadable") is True and "missing" not in reopened["files"][0]
     assert reopened["files"][0]["flows"] == 0

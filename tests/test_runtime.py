@@ -93,7 +93,9 @@ async def test_startup_failure_when_port_is_taken(data_dir: Path) -> None:
         port = blocker.getsockname()[1]
         rt = ProxyRuntime(FakeSink(), join_timeout=5)
         capture = new_capture()
-        with pytest.raises(InstanceError, match=r"(?i)address already in use|errno 48|errno 98") as e:
+        with pytest.raises(
+            InstanceError, match=r"(?i)address already in use|errno 48|errno 98|errno 10048"
+        ) as e:
             await start(rt, params(listen_port=port), capture)
         assert "Failed to start" in str(e.value)
         assert rt.state == "stopped"
