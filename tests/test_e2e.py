@@ -138,6 +138,10 @@ def alive(pid: int) -> bool:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
+    except OSError as exc:
+        if sys.platform == "win32" and getattr(exc, "winerror", None) == 87:
+            return False  # Windows OpenProcess reports dead PIDs as ERROR_INVALID_PARAMETER
+        raise
     return True
 
 
