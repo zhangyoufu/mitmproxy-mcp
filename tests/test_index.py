@@ -667,15 +667,12 @@ async def test_wait_warns_when_after_seq_is_ahead_of_server() -> None:
     assert "flows_list" in r["notice"]
 
     # When new flows arrive after reset (and truncate), both notices are preserved cleanly.
-    def feed() -> None:
-        for _ in range(2):
-            nf = http_flow(status=None)
-            idx.on_live(nf.id, light_state(nf), path=REC, intercepted_since=None)
-
-    t = threading.Timer(0.05, feed)
-    t.start()
-    r2 = await idx.wait(999, Filters(), 5, limit=1)
-    t.join()
+    waiter = asyncio.create_task(idx.wait(999, Filters(), 5, limit=1))
+    await asyncio.sleep(0)  # let wait() register its waiter and suspend before feeding both flows
+    for _ in range(2):
+        nf = http_flow(status=None)
+        idx.on_live(nf.id, light_state(nf), path=REC, intercepted_since=None)
+    r2 = await waiter
     assert len(r2["rows"]) == 1 and r2["truncated"] is True and r2["timed_out"] is False
     assert "after_seq=999" in r2["notice"] and "truncated:" in r2["notice"]
 

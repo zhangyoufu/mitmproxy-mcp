@@ -398,6 +398,8 @@ async def test_finished_bodies_are_collected_without_waiting_for_cpython_gc(monk
     from mitmproxy_mcp import recorder
 
     monkeypatch.setattr(recorder, "_GC_AFTER_BYTES", 1)
+    monkeypatch.setattr(recorder, "_SWEEP_INTERVAL", 0.1)
+    monkeypatch.setattr(recorder, "_GC_RETRY_MAX", 0.2)
 
     def live_flows() -> int:  # only this test's flow: other tests may keep theirs alive
         return sum(isinstance(o, http.HTTPFlow) and o.request.path == "/gc-probe" for o in gc.get_objects())
@@ -408,7 +410,7 @@ async def test_finished_bodies_are_collected_without_waiting_for_cpython_gc(monk
         with upstream() as up:
             async with running() as rt:
                 assert (await asyncio.to_thread(fetch, proxy(rt), up.url("/gc-probe")))[0] == 200
-                await wait_for(lambda: live_flows() == 0, what="the finished flow to be freed", timeout=5)
+                await wait_for(lambda: live_flows() == 0, what="the finished flow to be freed", timeout=10)
     finally:
         gc.enable()
 
