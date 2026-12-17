@@ -71,8 +71,8 @@ async def test_open_creates_the_layout_and_the_json(app: App, data_dir: Path) ->
         assert stat.S_IMODE((path / "workspace.json").stat().st_mode) == 0o600
         assert stat.S_IMODE((path / "workspace.lock").stat().st_mode) == 0o600
     assert json.loads((path / "workspace.json").read_text()) == {"version": 1, "next_file_id": 1, "files": {}}
-    # Read only the PID prefix (bytes 0..63); byte 64 holds the mandatory lock on Windows.
-    with (path / "workspace.lock").open("rb") as fh:
+    # Read only the PID prefix unbuffered (bytes 0..63); buffered reads pull past byte 64 (Windows lock).
+    with (path / "workspace.lock").open("rb", buffering=0) as fh:
         assert fh.read(64).decode("ascii").strip() == str(os.getpid())
     assert (await open_ws(app, "demo"))["created"] is False  # re-opening the current one
     status = data(await app.call("status", {}))
